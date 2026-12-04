@@ -5,23 +5,29 @@ namespace Lessons.M6.Y4
 {
     public class ShooterController : MonoBehaviour
     {
-        public ShooterUI gameUI;
+        public static ShooterController instance;
 
         private int score;
+
+        // Запоминаем себя, как только объект появился
+        void Awake()
+        {
+            instance = this;
+        }
 
         // Вызывается один раз при старте сцены
         void Start()
         {
             // После перезапуска время снова идёт
             Time.timeScale = 1f;
-            gameUI.ShowScore(score);
+            ShooterUI.instance.ShowScore(score);
         }
 
         // Начисляет очки за сбитого врага
         public void AddScore(int points)
         {
             score += points;
-            gameUI.ShowScore(score);
+            ShooterUI.instance.ShowScore(score);
         }
 
         // Проигрыш: обновляем рекорд, показываем итог и останавливаем время
@@ -37,7 +43,7 @@ namespace Lessons.M6.Y4
                 PlayerPrefs.SetInt("BestScore", bestScore);
             }
 
-            gameUI.ShowGameOver(score, bestScore);
+            ShooterUI.instance.ShowGameOver(score, bestScore);
             Time.timeScale = 0f;
         }
 

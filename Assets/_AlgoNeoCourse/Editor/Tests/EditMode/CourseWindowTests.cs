@@ -240,14 +240,11 @@ namespace NeoCource.Editor.Tests
 
             Assert.IsTrue(output.Contains("Assets/_AlgoNeoCourse/TempTestMedia/images/pic.png"), output);
 
-            // Cleanup
+            // Cleanup: удаляем папку вместе с .meta, иначе после Refresh в проекте остаётся пустая TempTestMedia
             try
             {
                 AssetDatabase.Refresh();
-                File.Delete(imgFull);
-                File.Delete(mdFull);
-                Directory.Delete(Path.GetDirectoryName(imgFull), true);
-                Directory.Delete(mdDir, true);
+                AssetDatabase.DeleteAsset("Assets/_AlgoNeoCourse/TempTestMedia");
             }
             catch
             {

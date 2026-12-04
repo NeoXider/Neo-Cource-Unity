@@ -259,7 +259,7 @@ namespace NeoCource.Editor.Validation
 
         // Блок check разбирается тем же движком, что и при проверке (ParseRules): валидатор ругается
         // ровно на то, что у ученика никогда не пройдёт — неизвестное правило, пустое значение,
-        // field без type/name/equals, непонятный параметр. Дополнительные (optional) правила — тоже.
+        // пропущенный обязательный параметр, непонятный ключ. Дополнительные (optional) правила — тоже.
         private static void ValidateCheckBlocks(string slide, string lessonPath, string lessonTitle,
             int slideIndex, List<ValidationIssue> issues)
         {
@@ -300,6 +300,10 @@ namespace NeoCource.Editor.Validation
                     return "check-filename-empty";
                 case CheckRuleKind.ObjectExists:
                     return "check-object-exists-empty";
+                case CheckRuleKind.OnClick:
+                case CheckRuleKind.Event:
+                case CheckRuleKind.BuildScene:
+                case CheckRuleKind.PlayerSetting:
                 default:
                     return "check-rule-problem";
             }

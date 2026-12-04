@@ -208,8 +208,8 @@ MonoBehaviour:
   limitY: 6
   maxHealth: 3
   scoreValue: 50
-  bonusPrefab: {fileID: 8594402678395764486, guid: dfbcd4dc00b91754eb51912ac03d0d4a, type: 3}
-  bonusChance: 0.5
+  bonusPrefab: {fileID: 1987114818293224057, guid: 4ff7c5ef45448d849a57c34209eef55a, type: 3}
+  bonusChance: 0.25
   explosionPrefab: {fileID: 4521618699202894424, guid: 0c8223b69a517b3459f7e4c441f08444, type: 3}
   swaySpeed: 1
   swayFrequency: 1.3

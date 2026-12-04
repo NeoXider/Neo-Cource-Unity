@@ -4,7 +4,9 @@
   "references": [
     "AlgoNeoCourse.Editor",
     "Rtl.MarkdownRenderer.Runtime",
-    "Markdig"
+    "Markdig",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro"
   ],
   "includePlatforms": [
     "Editor"

@@ -59,13 +59,14 @@ namespace Lessons.M6.EditorTools
 
             GameObject explosion = BuildExplosionPrefab();
             GameObject bonus = BuildBonusPrefab();
+            GameObject bomb = BuildBombPrefab();
             GameObject bullet = BuildBulletPrefab();
             GameObject enemyBullet = BuildEnemyBulletPrefab(explosion);
             GameObject asteroid = BuildAsteroidPrefab("Asteroid", "Asteroid", 0.4f, 2.5f, 2, 10, 0.15f, bonus,
                 explosion);
             GameObject asteroidBig = BuildAsteroidPrefab("AsteroidBig", "AsteroidBig", 0.62f, 1.5f, 5, 30, 0.3f,
                 bonus, explosion);
-            GameObject enemyShip = BuildEnemyShipPrefab(enemyBullet, bonus, explosion);
+            GameObject enemyShip = BuildEnemyShipPrefab(enemyBullet, bomb, explosion);
 
 BuildScene(bullet, new[] { asteroid, asteroid, asteroid, asteroidBig, enemyShip, enemyShip });
             AssetDatabase.SaveAssets();
@@ -279,6 +280,19 @@ BuildScene(bullet, new[] { asteroid, asteroid, asteroid, asteroidBig, enemyShip,
             return SavePrefab(go);
         }
 
+        private static GameObject BuildBombPrefab()
+        {
+            GameObject go = NewSpriteObject("Bomb", "Bonus", 6);
+            go.transform.position = new Vector3(0f, 2f, 0f);
+            go.GetComponent<SpriteRenderer>().color = new Color32(255, 64, 64, 255);
+            AddCircleTrigger(go, 0.3f);
+            AddKinematicBody(go);
+            Bomb bomb = go.AddComponent<Bomb>();
+            Set(bomb, "speed", 2f);
+            Set(bomb, "damage", 100);
+            return SavePrefab(go);
+        }
+
         private static GameObject BuildAsteroidPrefab(string name, string sprite, float radius, float fallSpeed,
             int health, int score, float bonusChance, GameObject bonus, GameObject explosion)
         {
@@ -295,7 +309,7 @@ BuildScene(bullet, new[] { asteroid, asteroid, asteroid, asteroidBig, enemyShip,
             return SavePrefab(go);
         }
 
-        private static GameObject BuildEnemyShipPrefab(GameObject enemyBullet, GameObject bonus, GameObject explosion)
+        private static GameObject BuildEnemyShipPrefab(GameObject enemyBullet, GameObject bomb, GameObject explosion)
         {
             GameObject go = NewSpriteObject("EnemyShip", "EnemyShip", 4);
             AddCircleTrigger(go, 0.38f);
@@ -308,8 +322,8 @@ BuildScene(bullet, new[] { asteroid, asteroid, asteroid, asteroidBig, enemyShip,
             Set(ship, "speed", 1.2f);
             Set(ship, "maxHealth", 3);
             Set(ship, "scoreValue", 50);
-            Set(ship, "bonusChance", 0.5f);
-            Set(ship, "bonusPrefab", bonus);
+            Set(ship, "bonusChance", 0.25f);
+            Set(ship, "bonusPrefab", bomb);
             Set(ship, "explosionPrefab", explosion);
             // Тот же Shooter, что у игрока: другой префаб пули и другая пауза
             Shooter shooter = go.AddComponent<Shooter>();
@@ -353,7 +367,7 @@ private static void BuildScene(GameObject bullet, GameObject[] enemies)
             // Три маленьких скрипта — три задачи: движение, оружие, жизни
             player.AddComponent<PlayerMovement>();
             PlayerShooter shooter = player.AddComponent<PlayerShooter>();
-            PlayerHealth health = player.AddComponent<PlayerHealth>();
+            player.AddComponent<PlayerHealth>();
 
             // Спавнер над верхним краем экрана
             GameObject spawnerObject = new("Spawner");
@@ -412,8 +426,6 @@ UnityEventTools.AddPersistentListener(button.onClick, controller.Restart);
             // Ссылки, которые ученик заполняет в инспекторе
             Set(shooter, "bulletPrefab", bullet);
             Set(shooter, "shootPoint", shootPoint.transform);
-            Set(health, "gameUI", gameUI);
-            Set(health, "gameController", controller);
             SerializedObject spawnerSo = new(spawner);
             SerializedProperty array = spawnerSo.FindProperty("prefabs");
             array.arraySize = enemies.Length;
@@ -424,7 +436,6 @@ array.GetArrayElementAtIndex(i).objectReferenceValue = enemies[i];
 
             spawnerSo.ApplyModifiedPropertiesWithoutUndo();
 
-            Set(controller, "gameUI", gameUI);
             Set(gameUI, "scoreText", scoreText);
             Set(gameUI, "livesText", livesText);
             Set(gameUI, "gameOverPanel", panel);

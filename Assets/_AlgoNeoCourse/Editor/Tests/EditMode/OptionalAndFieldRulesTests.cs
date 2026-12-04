@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using NeoCource.Editor.UI;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
@@ -15,6 +16,7 @@ namespace NeoCource.Editor.Tests
     public class OptionalAndFieldRulesTests
     {
         private readonly List<GameObject> created = new();
+        private AudioClip clip;
 
         [TearDown]
         public void TearDown()
@@ -28,11 +30,16 @@ namespace NeoCource.Editor.Tests
             }
 
             created.Clear();
+            if (clip != null)
+            {
+                Object.DestroyImmediate(clip);
+                clip = null;
+            }
         }
 
-        private GameObject Create(string name)
+        private GameObject Create(string name, params Type[] components)
         {
-            GameObject go = new(name);
+            GameObject go = new(name, components);
             created.Add(go);
             return go;
         }
@@ -184,6 +191,66 @@ namespace NeoCource.Editor.Tests
 
             wrong = AlgoNeoYamlChecker.EvaluateRules(Field("AlgoField_Probe", "Rigidbody2D", "bodyType", "Dynamic"));
             Assert.AreEqual("сейчас Kinematic, в уроке Dynamic", wrong[0].hint);
+        }
+
+        [Test]
+        public void Field_Any_Checks_An_AudioClip_Reference()
+        {
+            AudioSource audio = Create("AlgoField_Audio").AddComponent<AudioSource>();
+            string raw = Field("AlgoField_Audio", "AudioSource", "clip", "any");
+
+            CheckRuleResult empty = AlgoNeoYamlChecker.EvaluateRules(raw)[0];
+            Assert.IsFalse(empty.ok);
+            Assert.AreEqual("сейчас пусто, в уроке поле должно быть заполнено", empty.hint);
+            StringAssert.Contains("задано", empty.rule.Describe());
+
+            clip = AudioClip.Create("AlgoField_TestClip", 128, 1, 44100, false);
+            audio.clip = clip;
+            Assert.IsTrue(AlgoNeoYamlChecker.Evaluate(raw).ok);
+            Assert.IsFalse(AlgoNeoYamlChecker.Evaluate(Field("AlgoField_Audio", "AudioSource", "clip", "none")).ok);
+        }
+
+        [TestCase("ANY")]
+        [TestCase("Задано")]
+        [TestCase("ЗАПОЛНЕНО")]
+        public void Field_Any_Aliases_Check_That_Text_Is_Not_Empty(string expected)
+        {
+            GameObject go = Create("AlgoField_Text", typeof(RectTransform));
+            go.SetActive(false);
+            TextMeshProUGUI label = go.AddComponent<TextMeshProUGUI>();
+            string raw = Block("- field: { object: AlgoField_Text, type: TextMeshProUGUI, name: text, equals: " +
+                               expected + " }");
+
+            label.text = string.Empty;
+            CheckRuleResult empty = AlgoNeoYamlChecker.EvaluateRules(raw)[0];
+            Assert.IsNull(empty.rule.problem);
+            Assert.IsFalse(empty.ok);
+            Assert.AreEqual("сейчас пусто, в уроке поле должно быть заполнено", empty.hint);
+
+            label.text = "Очки";
+            Assert.IsTrue(AlgoNeoYamlChecker.Evaluate(raw).ok);
+        }
+
+        [Test]
+        public void Field_Any_Checks_Collections_And_Destroyed_Objects()
+        {
+            GameObject destroyed = Create("AlgoField_Destroyed");
+            Object.DestroyImmediate(destroyed);
+            (object actual, bool expected)[] cases =
+            {
+                (destroyed, false),
+                (Array.Empty<int>(), false),
+                (new[] { 0 }, true),
+                (new HashSet<int>(), false),
+                (new HashSet<int> { 0 }, true),
+                (false, true),
+                (0, true)
+            };
+            foreach ((object actual, bool expected) in cases)
+            {
+                Assert.IsTrue(AlgoNeoYamlChecker.TryCompare(actual, "any", null, out bool equal, out _, out _));
+                Assert.AreEqual(expected, equal);
+            }
         }
 
         [Test]

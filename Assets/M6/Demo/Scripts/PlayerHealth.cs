@@ -5,8 +5,6 @@ namespace Lessons.M6.Y4
     public class PlayerHealth : MonoBehaviour
     {
         public int maxLives = 3;
-        public ShooterUI gameUI;
-        public ShooterController gameController;
 
         private int lives;
 
@@ -14,7 +12,7 @@ namespace Lessons.M6.Y4
         void Start()
         {
             lives = maxLives;
-            gameUI.ShowLives(lives);
+            ShooterUI.instance.ShowLives(lives);
         }
 
         // Корабль получил попадание: минус одна жизнь
@@ -27,11 +25,11 @@ namespace Lessons.M6.Y4
             }
 
             lives -= 1;
-            gameUI.ShowLives(lives);
+            ShooterUI.instance.ShowLives(lives);
 
             if (lives <= 0)
             {
-                gameController.GameOver();
+                ShooterController.instance.GameOver();
                 Destroy(gameObject);
             }
         }

@@ -16,6 +16,6 @@ MonoBehaviour:
   ShowSuccessDialog: 1
   ShowFailureDialog: 1
   LogVerbose: 1
-  DebugRenderCheckBlocks: 1
+  DebugShowCheckSource: 1
   DebugBrowseDocsExamples: 1
   DisabledChecks: []

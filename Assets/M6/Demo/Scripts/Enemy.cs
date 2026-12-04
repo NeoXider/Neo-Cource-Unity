@@ -38,9 +38,8 @@ namespace Lessons.M6.Y4
         // Гибель: очки, иногда бонус и взрыв
         private void Die()
         {
-            // Контроллер игры на сцене один — находим его и отдаём очки
-            ShooterController gameController = FindAnyObjectByType<ShooterController>();
-            gameController.AddScore(scoreValue);
+            // Отдаём очки единственному контроллеру
+            ShooterController.instance.AddScore(scoreValue);
 
             // Бонус выпадает, если он назначен и повезло: Random.value — случайное число от 0 до 1
             if (bonusPrefab != null && Random.value < bonusChance)

@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using NeoCource.Editor.Utils;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 
 namespace NeoCource.Editor
@@ -23,7 +26,12 @@ namespace NeoCource.Editor
         Unknown,
 
         // Блок без единого правила — тоже провал, а не «зелёная кнопка».
-        EmptyBlock
+        EmptyBlock,
+
+        OnClick,
+        BuildScene,
+        PlayerSetting,
+        Event
     }
 
     // Одно правило блока check в виде, удобном для показа ученику.
@@ -36,15 +44,20 @@ namespace NeoCource.Editor
         // Дополнительное правило (optional: true): его провал — замечание, а не ошибка задания.
         public bool optional;
 
-        // component_exists / field: префаб из проекта вместо объекта сцены ("Bolt", "EnemyShip/ShootPoint").
+        // component_exists / field / event: префаб из проекта вместо объекта сцены ("Bolt", "EnemyShip/ShootPoint").
         public string prefab;
 
-        // field: путь к полю или свойству ("orthographicSize", "main.duration"), ожидаемое значение
-        // (equals) или длина списка (count), допуск для чисел и векторов.
+        // field / event / player_setting: путь к полю или свойству.
+        // field / player_setting: ожидаемое значение (equals).
+        // У field также есть длина списка (count) и допуск для чисел и векторов.
         public string member;
         public string expected;
         public bool expectCount;
         public float? tolerance;
+
+        public string listenerTarget;
+        public string listenerMethod;
+        public bool first; // build_scene: первая включённая сцена
 
         // Ошибка в самом правиле (нет type, пустое значение): такое правило не проверяется, а сразу проваливается.
         public string problem;
@@ -71,10 +84,31 @@ namespace NeoCource.Editor
                         ? $"У префаба <b>{Escape(prefab)}</b>"
                         : $"У объекта <b>{Escape(Shown(target))}</b>";
                     string where = $"{Escape(Shown(value))} → <color=#FFD58A>{Escape(Shown(member))}</color>";
+                    if (!expectCount && AlgoNeoYamlChecker.IsAnyWord(expected))
+                    {
+                        return $"{owner}: {where}: <b>задано</b>";
+                    }
+
                     return expectCount
                         ? $"{owner}: {where}, элементов <b>{Escape(Shown(expected))}</b>"
                         : $"{owner}: {where} = <b>{Escape(ShownValue(expected))}</b>";
                 }
+                case CheckRuleKind.OnClick:
+                    return $"Кнопка <b>{Escape(Shown(target))}</b> вызывает " +
+                           $"<b>{Escape(Shown(listenerTarget))} → {Escape(Shown(listenerMethod))}()</b>";
+                case CheckRuleKind.Event:
+                {
+                    string owner = !string.IsNullOrEmpty(prefab)
+                        ? $"У префаба <b>{Escape(prefab)}</b>"
+                        : $"У объекта <b>{Escape(Shown(target))}</b>";
+                    return $"{owner} событие <b>{Escape(Shown(value))}.{Escape(Shown(member))}</b> вызывает " +
+                           $"<b>{Escape(Shown(listenerTarget))} → {Escape(Shown(listenerMethod))}()</b>";
+                }
+                case CheckRuleKind.BuildScene:
+                    return $"Сцена <b>{Escape(Shown(target))}</b> включена в Build Profiles → Scene List" +
+                           (first ? " и стоит первой" : string.Empty);
+                case CheckRuleKind.PlayerSetting:
+                    return $"Player Settings: {Escape(Shown(member))} = <b>{Escape(ShownValue(expected))}</b>";
                 case CheckRuleKind.FileExists:
                     return $"В проекте есть файл <b>{Escape(Shown(target))}</b>";
                 case CheckRuleKind.Contains:
@@ -119,6 +153,17 @@ namespace NeoCource.Editor
                         ? $"field: {owner}.{Shown(value)}.{Shown(member)} count = {Shown(expected)}"
                         : $"field: {owner}.{Shown(value)}.{Shown(member)} = {ShownValue(expected)}";
                 }
+                case CheckRuleKind.OnClick:
+                    return $"onclick: {Shown(target)} → {Shown(listenerTarget)}.{Shown(listenerMethod)}()";
+                case CheckRuleKind.Event:
+                {
+                    string owner = !string.IsNullOrEmpty(prefab) ? "префаб " + prefab : Shown(target);
+                    return $"event: {owner}.{Shown(value)}.{Shown(member)} → {Shown(listenerTarget)}.{Shown(listenerMethod)}()";
+                }
+                case CheckRuleKind.BuildScene:
+                    return $"build_scene: {Shown(target)}" + (first ? " (first: true)" : string.Empty);
+                case CheckRuleKind.PlayerSetting:
+                    return $"player_setting: {Shown(member)} = {ShownValue(expected)}";
                 case CheckRuleKind.FileExists:
                     return $"filename: {Shown(target)}";
                 case CheckRuleKind.Contains:
@@ -164,7 +209,10 @@ namespace NeoCource.Editor
     // вердикт и текст ИЗ ТЕХ ЖЕ результатов — карточка задания и итог не могут разойтись.
     internal static partial class AlgoNeoYamlChecker
     {
-        public const string KnownRulesList = "object_exists, component_exists, field, scene_name, filename, contains";
+        public const string KnownRulesList =
+            "object_exists, component_exists, field, scene_name, filename, contains, onclick, event, build_scene, player_setting";
+
+        private const string MissingSceneObject = "объекта с таким именем на сцене нет";
 
         // Ключи-параметры правила. Строка "ключ: значение" без дефиса сразу под правилом — его параметр,
         // если ключ подходит этому правилу; иначе строка разбирается как отдельное правило (как до 1.9.0).
@@ -265,6 +313,26 @@ namespace NeoCource.Editor
                         ReadInlineParameters(rule, rest, seen);
                         break;
 
+                    case "onclick":
+                        rule = new CheckRule { kind = CheckRuleKind.OnClick };
+                        ReadInlineParameters(rule, rest, seen);
+                        break;
+
+                    case "event":
+                        rule = new CheckRule { kind = CheckRuleKind.Event };
+                        ReadInlineParameters(rule, rest, seen);
+                        break;
+
+                    case "build_scene":
+                        rule = new CheckRule { kind = CheckRuleKind.BuildScene };
+                        ReadInlineParameters(rule, rest, seen);
+                        break;
+
+                    case "player_setting":
+                        rule = new CheckRule { kind = CheckRuleKind.PlayerSetting };
+                        ReadInlineParameters(rule, rest, seen);
+                        break;
+
                     default:
                         rules.Add(new CheckRule { kind = CheckRuleKind.Unknown, target = key });
                         break;
@@ -303,8 +371,8 @@ namespace NeoCource.Editor
             return rules;
         }
 
-        // Значение после ключа правила: короткая запись типа ("- component_exists: "Button"")
-        // или параметры в одну строку ({ object: "Player", type: "Rigidbody", optional: true }).
+        // Значение после ключа правила: короткая запись типа или имени сцены
+        // либо параметры в одну строку ({ object: "Player", type: "Rigidbody", optional: true }).
         private static void ReadInlineParameters(CheckRule rule, string rest, HashSet<string> seen)
         {
             string inline = (rest ?? string.Empty).Trim();
@@ -358,33 +426,60 @@ namespace NeoCource.Editor
                 return;
             }
 
-            if (rule.kind == CheckRuleKind.ComponentExists)
+            switch (rule.kind)
             {
-                rule.value = shortValue;
-            }
-            else
-            {
-                rule.problem ??= "параметры field пишутся на следующих строках: object, type, name, equals";
+                case CheckRuleKind.ComponentExists:
+                    rule.value = shortValue;
+                    break;
+                case CheckRuleKind.BuildScene:
+                    rule.target = shortValue;
+                    seen.Add("name");
+                    break;
+                case CheckRuleKind.OnClick:
+                    rule.problem ??= "параметры onclick пишутся в фигурных скобках или на следующих строках";
+                    break;
+                case CheckRuleKind.Event:
+                    rule.problem ??= "параметры event пишутся в фигурных скобках или на следующих строках";
+                    break;
+                case CheckRuleKind.PlayerSetting:
+                    rule.problem ??= "параметры player_setting пишутся в фигурных скобках или на следующих строках";
+                    break;
+                case CheckRuleKind.Field:
+                    rule.problem ??= "параметры field пишутся на следующих строках: object, type, name, equals";
+                    break;
             }
         }
 
-        // Строки "ключ: значение" без дефиса сразу под правилом. Как только ключ правилу не подходит
-        // (или повторяется), разбор параметров кончается — строка станет следующим правилом, как раньше.
+        // Строки "ключ: значение" без дефиса сразу под правилом. У event ошибки во вложенных
+        // параметрах относятся к самому правилу. Для старых правил оставляем прежний разбор.
         private static void ReadParameterLines(CheckRule rule, string[] lines, ref int index, HashSet<string> seen)
         {
+            string ruleLine = lines[index];
+            int ruleIndent = ruleLine.Length - ruleLine.TrimStart().Length;
             for (int j = index + 1; j < lines.Length; j++)
             {
-                string tj = lines[j].Trim();
+                string line = lines[j];
+                string tj = line.Trim();
                 if (tj.Length == 0 || tj.StartsWith("#", StringComparison.Ordinal))
                 {
                     continue;
                 }
 
                 if (tj.StartsWith("-", StringComparison.Ordinal) ||
-                    !TrySplitKey(tj, out string subKey, out string subRest) ||
-                    !TryApplyParameter(rule, NormalizeKey(subKey), subRest, seen))
+                    !TrySplitKey(tj, out string subKey, out string subRest))
                 {
                     break;
+                }
+
+                string key = NormalizeKey(subKey);
+                if (!TryApplyParameter(rule, key, subRest, seen))
+                {
+                    if (rule.kind != CheckRuleKind.Event || line.Length - line.TrimStart().Length <= ruleIndent)
+                    {
+                        break;
+                    }
+
+                    rule.problem ??= $"непонятный параметр «{subKey}»";
                 }
 
                 index = j;
@@ -398,8 +493,12 @@ namespace NeoCource.Editor
                 return false;
             }
 
-            bool targeted = rule.kind == CheckRuleKind.ComponentExists || rule.kind == CheckRuleKind.Field;
             bool field = rule.kind == CheckRuleKind.Field;
+            bool eventRule = rule.kind == CheckRuleKind.Event;
+            bool targeted = rule.kind == CheckRuleKind.ComponentExists || field || eventRule;
+            bool listener = rule.kind == CheckRuleKind.OnClick || eventRule;
+            bool buildScene = rule.kind == CheckRuleKind.BuildScene;
+            bool playerSetting = rule.kind == CheckRuleKind.PlayerSetting;
             string value = ParseScalar(rest);
             switch (key)
             {
@@ -414,7 +513,7 @@ namespace NeoCource.Editor
                     }
 
                     break;
-                case "object" when targeted:
+                case "object" when targeted || listener:
                     rule.target = string.IsNullOrEmpty(value) ? null : value;
                     break;
                 case "prefab" when targeted:
@@ -429,10 +528,30 @@ namespace NeoCource.Editor
 
                     rule.value = value;
                     break;
-                case "name" when field:
+                case "target" when listener:
+                    rule.listenerTarget = value;
+                    break;
+                case "method" when listener:
+                    rule.listenerMethod = value;
+                    break;
+                case "name" when buildScene:
+                    rule.target = value;
+                    break;
+                case "first" when buildScene:
+                    if (TryParseBool(value, out bool first))
+                    {
+                        rule.first = first;
+                    }
+                    else
+                    {
+                        rule.problem ??= $"first: «{value}» — пишите true или false";
+                    }
+
+                    break;
+                case "name" when field || eventRule || playerSetting:
                     rule.member = value;
                     break;
-                case "equals" when field:
+                case "equals" when field || playerSetting:
                     rule.expected = value;
                     break;
                 case "count" when field:
@@ -466,7 +585,48 @@ namespace NeoCource.Editor
         // Без object правило component_exists значит «компонент есть на каком-нибудь объекте сцены».
         private static void ValidateParameters(CheckRule rule)
         {
-            if (rule.kind != CheckRuleKind.ComponentExists && rule.kind != CheckRuleKind.Field)
+            switch (rule.kind)
+            {
+                case CheckRuleKind.OnClick:
+                    if (string.IsNullOrEmpty(rule.target))
+                    {
+                        rule.problem ??= "не указан object — где искать кнопку";
+                    }
+
+                    if (string.IsNullOrEmpty(rule.listenerTarget))
+                    {
+                        rule.problem ??= "не указан target — объект, который вызывает кнопка";
+                    }
+
+                    if (string.IsNullOrEmpty(rule.listenerMethod))
+                    {
+                        rule.problem ??= "не указан method — какой метод вызывает кнопка";
+                    }
+
+                    return;
+                case CheckRuleKind.BuildScene:
+                    if (string.IsNullOrEmpty(rule.target))
+                    {
+                        rule.problem ??= "не указано имя сцены";
+                    }
+
+                    return;
+                case CheckRuleKind.PlayerSetting:
+                    if (string.IsNullOrEmpty(rule.member))
+                    {
+                        rule.problem ??= "не указан name — какую настройку сравнивать";
+                    }
+
+                    if (rule.expected == null)
+                    {
+                        rule.problem ??= "не указано, с чем сравнивать: equals";
+                    }
+
+                    return;
+            }
+
+            bool eventRule = rule.kind == CheckRuleKind.Event;
+            if (rule.kind != CheckRuleKind.ComponentExists && rule.kind != CheckRuleKind.Field && !eventRule)
             {
                 return;
             }
@@ -481,7 +641,7 @@ namespace NeoCource.Editor
                 rule.problem ??= "не указан type — какой компонент искать";
             }
 
-            if (rule.kind != CheckRuleKind.Field)
+            if (rule.kind == CheckRuleKind.ComponentExists)
             {
                 return;
             }
@@ -489,6 +649,26 @@ namespace NeoCource.Editor
             if (string.IsNullOrEmpty(rule.target) && string.IsNullOrEmpty(rule.prefab))
             {
                 rule.problem ??= "не указано, где смотреть: object (объект сцены) или prefab";
+            }
+
+            if (eventRule)
+            {
+                if (string.IsNullOrEmpty(rule.member))
+                {
+                    rule.problem ??= "не указан name — какое событие проверять";
+                }
+
+                if (string.IsNullOrEmpty(rule.listenerTarget))
+                {
+                    rule.problem ??= "не указан target — объект, который вызывает событие";
+                }
+
+                if (string.IsNullOrEmpty(rule.listenerMethod))
+                {
+                    rule.problem ??= "не указан method — какой метод вызывает событие";
+                }
+
+                return;
             }
 
             if (string.IsNullOrEmpty(rule.member))
@@ -557,7 +737,7 @@ namespace NeoCource.Editor
                     {
                         case CheckRuleKind.ObjectExists:
                             result.ok = AlgoNeoEditorUtils.FindSceneObject(rule.target) != null;
-                            result.hint = result.ok ? null : "объекта с таким именем на сцене нет";
+                            result.hint = result.ok ? null : MissingSceneObject;
                             break;
 
                         case CheckRuleKind.ComponentExists:
@@ -566,6 +746,22 @@ namespace NeoCource.Editor
 
                         case CheckRuleKind.Field:
                             EvaluateFieldRule(rule, result);
+                            break;
+
+                        case CheckRuleKind.OnClick:
+                            EvaluateOnClickRule(rule, result);
+                            break;
+
+                        case CheckRuleKind.Event:
+                            EvaluateEventRule(rule, result);
+                            break;
+
+                        case CheckRuleKind.BuildScene:
+                            EvaluateBuildSceneRule(rule, result);
+                            break;
+
+                        case CheckRuleKind.PlayerSetting:
+                            EvaluatePlayerSettingRule(rule, result);
                             break;
 
                         case CheckRuleKind.SceneName:
@@ -641,7 +837,7 @@ namespace NeoCource.Editor
                 go = AlgoNeoEditorUtils.FindSceneObject(rule.target);
                 if (go == null)
                 {
-                    result.hint = "объекта с таким именем на сцене нет";
+                    result.hint = MissingSceneObject;
                     return;
                 }
             }
@@ -673,6 +869,119 @@ namespace NeoCource.Editor
                 result.ok = AlgoNeoEditorUtils.FindSceneComponent(type) != null;
                 result.hint = result.ok ? null : "ни на одном объекте сцены такого компонента нет";
             }
+        }
+
+        private static void EvaluateOnClickRule(CheckRule rule, CheckRuleResult result)
+        {
+            GameObject go = AlgoNeoEditorUtils.FindSceneObject(rule.target);
+            if (go == null)
+            {
+                result.hint = MissingSceneObject;
+                return;
+            }
+
+            // uGUI нужен только этой проверке. UnityEventBase доступен и без пакета uGUI.
+            Type buttonType = Type.GetType("UnityEngine.UI.Button, UnityEngine.UI");
+            Component button = buttonType == null ? null : go.GetComponent(buttonType);
+            if (button == null)
+            {
+                result.hint = "у объекта нет компонента Button";
+                return;
+            }
+
+            UnityEventBase onClick = (UnityEventBase)buttonType.GetProperty("onClick").GetValue(button);
+            EvaluatePersistentCalls(onClick, "в On Click", rule, result);
+        }
+
+        private static void EvaluateEventRule(CheckRule rule, CheckRuleResult result)
+        {
+            if (!TryReadComponentMember(rule, out object actual, out string problem))
+            {
+                result.hint = problem;
+                return;
+            }
+
+            if (actual == null)
+            {
+                result.hint = $"событие {rule.member} пустое (null)";
+                return;
+            }
+
+            if (actual is not UnityEventBase unityEvent)
+            {
+                result.hint = $"{rule.member} — не событие UnityEvent";
+                return;
+            }
+
+            EvaluatePersistentCalls(unityEvent, $"в событии {rule.member}", rule, result);
+        }
+
+        private static void EvaluatePersistentCalls(UnityEventBase unityEvent, string eventLocation,
+            CheckRule rule, CheckRuleResult result)
+        {
+            int count = unityEvent?.GetPersistentEventCount() ?? 0;
+            if (count == 0)
+            {
+                result.hint = $"{eventLocation} нет ни одного действия";
+                return;
+            }
+
+            const int maxShown = 3;
+            List<string> calls = new();
+            for (int i = 0; i < count; i++)
+            {
+                UnityEngine.Object listener = unityEvent.GetPersistentTarget(i);
+                GameObject listenerObject = listener is Component component && component != null
+                    ? component.gameObject
+                    : listener as GameObject;
+                string targetName = listenerObject != null ? listenerObject.name : null;
+                string method = unityEvent.GetPersistentMethodName(i);
+                bool enabled = unityEvent.GetPersistentListenerState(i) != UnityEventCallState.Off;
+                if (enabled && targetName == rule.listenerTarget && method == rule.listenerMethod)
+                {
+                    result.ok = true;
+                    return;
+                }
+
+                if (i < maxShown)
+                {
+                    string shownTarget = targetName ?? (listener != null ? listener.name : "без объекта");
+                    string shownMethod = string.IsNullOrEmpty(method) ? "без метода" : method + "()";
+                    calls.Add($"{shownTarget} → {shownMethod}" + (enabled ? string.Empty : " (выкл.)"));
+                }
+            }
+
+            result.hint = $"{eventLocation} нет {rule.listenerTarget} → {rule.listenerMethod}(); сейчас: " +
+                          string.Join(", ", calls) + (count > maxShown ? ", …" : string.Empty);
+        }
+
+        private static void EvaluateBuildSceneRule(CheckRule rule, CheckRuleResult result)
+        {
+            string firstEnabled = null;
+            bool listed = false;
+            foreach (EditorBuildSettingsScene scene in EditorBuildSettings.scenes)
+            {
+                string name = Path.GetFileNameWithoutExtension(scene.path);
+                if (scene.enabled)
+                {
+                    firstEnabled ??= name;
+                }
+
+                if (name != rule.target)
+                {
+                    continue;
+                }
+
+                listed = true;
+                if (scene.enabled)
+                {
+                    result.ok = !rule.first || firstEnabled == name;
+                    result.hint = result.ok ? null : $"первой включена сцена {firstEnabled}";
+                    return;
+                }
+            }
+
+            result.hint = listed ? "сцена в списке, но галочка снята" : "сцены нет в списке Scene List";
         }
 
         // Сцена считается открытой, если она загружена в редакторе (имя без учёта регистра, как у файлов).

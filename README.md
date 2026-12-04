@@ -1,6 +1,6 @@
 # AlgoNeoCourse
 
-Версия пакета: `1.9.1`
+Версия пакета: `1.10.0`
 
 <img width="917" height="735" alt="image" src="https://github.com/user-attachments/assets/5a53acc7-5a97-4c3d-9b05-25a20f114970" />
 
@@ -173,7 +173,7 @@ com.unity.nuget.newtonsoft-json
 - fenced code blocks (подсветка C# и Python);
 - таблицы (pipe tables: строка-шапка и строка-разделитель `| --- | --- |`);
 - `quiz`;
-- `check`-блоки: `object_exists`, `component_exists`, `field`, `scene_name`, `filename`, `contains`; параметр `optional: true` делает правило дополнительным (кнопка «Проверить» подставляется автоматически);
+- `check`-блоки: `object_exists`, `component_exists`, `field`, `event`, `onclick`, `build_scene`, `player_setting`, `scene_name`, `filename`, `contains`; параметр `optional: true` делает правило дополнительным (кнопка «Проверить» подставляется автоматически);
 - ссылки `unity://open`;
 - изображения и видео.
 
@@ -356,6 +356,16 @@ answers:
 
 - Карточка задания помнит результат каждого пункта: после перехода на другой слайд и обратно, а также после перезапуска Unity видны те же ✓ / ! / ✕, подсказки («сейчас 6, в уроке 5»), итог («засчитано · 1 замечание») и кнопка «Проверено». Если автор изменил число правил в блоке, карточка показывает только сохранённый итог.
 - Кнопка сброса прогресса убрана из окна курса. Сбросить прогресс можно в `Course Settings` → «Сбросить прогресс курса» или через меню `Tools -> AlgoNeoCourse -> Settings -> Progress -> Reset Course Progress`. Открытое окно курса сразу обновляется.
+
+### Что нового в 1.10.0
+
+- Новое правило `event`: проверяет вызовы, назначенные в инспекторе у любого UnityEvent (`Button.onClick`, `Slider.onValueChanged`, `Toggle.onValueChanged`, свой `UnityEvent` в скрипте) на объекте сцены или в префабе: `- event: { object: "VolumeSlider", type: "Slider", name: "onValueChanged", target: "AudioManager", method: "SetVolume" }`. Если нужного вызова нет, подсказка перечисляет, что назначено сейчас.
+- `onclick` — короткая запись `event` для кнопки: `- onclick: { object: "RestartButton", target: "GameController", method: "Restart" }`. Несколько правил на одну кнопку проверяют несколько вызовов; вызов в состоянии `Off` не засчитывается.
+- `build_scene`: сцена есть в `Build Profiles -> Scene List` и включена; с `first: true` она ещё и первая среди включённых (с неё стартует сборка).
+- `player_setting`: значение из Player Settings (`defaultScreenWidth`, `fullScreenMode` и т. п.), сравнение как у `field`.
+- `field` с `equals: any` (или `задано` / `заполнено`): поле заполнено — ссылка на объект не пустая, строка не пустая, в списке есть элементы. Подходит для слотов, куда ученик кладёт свой звук или спрайт.
+- В debug (`Validation Settings -> Debug Show Check Source`) исходный блок ```check показывается под карточкой задания.
+- Тест окна курса больше не оставляет папку `TempTestMedia`.
 
 ## Документация
 

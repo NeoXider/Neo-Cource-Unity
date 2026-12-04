@@ -3,6 +3,7 @@ using System.Collections;
 using System.Globalization;
 using System.Reflection;
 using NeoCource.Editor.Utils;
+using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -22,78 +23,94 @@ namespace NeoCource.Editor
 
         private static void EvaluateFieldRule(CheckRule rule, CheckRuleResult result)
         {
-            try
+            if (!TryReadComponentMember(rule, out object actual, out string problem))
             {
-                GameObject go;
-                if (!string.IsNullOrEmpty(rule.prefab))
-                {
-                    go = AlgoNeoEditorUtils.FindPrefabObject(rule.prefab, out string prefabProblem);
-                    if (go == null)
-                    {
-                        result.hint = prefabProblem;
-                        return;
-                    }
-                }
-                else
-                {
-                    go = AlgoNeoEditorUtils.FindSceneObject(rule.target);
-                    if (go == null)
-                    {
-                        result.hint = "объекта с таким именем на сцене нет";
-                        return;
-                    }
-                }
-
-                Type type = AlgoNeoEditorUtils.FindTypeByName(rule.value);
-                if (type == null)
-                {
-                    result.hint = "такого компонента или скрипта нет в проекте (или в скрипте ошибка компиляции)";
-                    return;
-                }
-
-                if (!AlgoNeoEditorUtils.IsComponentType(type))
-                {
-                    result.hint = $"«{type.FullName}» — не компонент";
-                    return;
-                }
-
-                Component component = go.GetComponent(type);
-                if (component == null)
-                {
-                    result.hint = string.IsNullOrEmpty(rule.prefab)
-                        ? $"у объекта нет компонента {rule.value}"
-                        : $"у префаба нет компонента {rule.value}";
-                    return;
-                }
-
-                if (!TryReadMember(component, rule.member, out object actual, out string readProblem))
-                {
-                    result.hint = readProblem;
-                    return;
-                }
-
-                if (rule.expectCount)
-                {
-                    CompareCount(rule, actual, result);
-                    return;
-                }
-
-                if (!TryCompare(actual, rule.expected, rule.tolerance, out bool equal, out string shown,
-                        out string compareProblem))
-                {
-                    rule.problem = result.hint = compareProblem;
-                    return;
-                }
-
-                result.ok = equal;
-                result.info = "сейчас " + shown;
-                result.hint = equal ? null : $"сейчас {shown}, в уроке {ShownExpected(rule.expected)}";
+                result.hint = problem;
+                return;
             }
-            catch (Exception ex)
+
+            if (rule.expectCount)
             {
-                result.ok = false;
-                result.hint = "не удалось проверить: " + (ex.InnerException ?? ex).Message;
+                CompareCount(rule, actual, result);
+                return;
             }
+
+            CompareEquals(rule, actual, result);
+        }
+
+        private static bool TryReadComponentMember(CheckRule rule, out object actual, out string problem)
+        {
+            actual = null;
+            bool fromPrefab = !string.IsNullOrEmpty(rule.prefab);
+            GameObject go;
+            if (fromPrefab)
+            {
+                go = AlgoNeoEditorUtils.FindPrefabObject(rule.prefab, out problem);
+                if (go == null)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                go = AlgoNeoEditorUtils.FindSceneObject(rule.target);
+                if (go == null)
+                {
+                    problem = MissingSceneObject;
+                    return false;
+                }
+            }
+
+            Type type = AlgoNeoEditorUtils.FindTypeByName(rule.value);
+            if (type == null)
+            {
+                problem = "такого компонента или скрипта нет в проекте (или в скрипте ошибка компиляции)";
+                return false;
+            }
+
+            if (!AlgoNeoEditorUtils.IsComponentType(type))
+            {
+                problem = $"«{type.FullName}» — не компонент";
+                return false;
+            }
+
+            Component component = go.GetComponent(type);
+            if (component == null)
+            {
+                problem = fromPrefab
+                    ? $"у префаба нет компонента {rule.value}"
+                    : $"у объекта нет компонента {rule.value}";
+                return false;
+            }
+
+            return TryReadMember(component, rule.member, out actual, out problem);
+        }
+
+        private static void EvaluatePlayerSettingRule(CheckRule rule, CheckRuleResult result)
+        {
+            if (!TryReadMember(null, typeof(PlayerSettings), rule.member, out object actual, out string readProblem))
+            {
+                rule.problem = result.hint = readProblem;
+                return;
+            }
+
+            CompareEquals(rule, actual, result);
+        }
+
+        private static void CompareEquals(CheckRule rule, object actual, CheckRuleResult result)
+        {
+            if (!TryCompare(actual, rule.expected, rule.tolerance, out bool equal, out string shown,
+                    out string compareProblem))
+            {
+                rule.problem = result.hint = compareProblem;
+                return;
+            }
+
+            result.ok = equal;
+            result.info = "сейчас " + shown;
+            result.hint = equal ? null : IsAnyWord(rule.expected)
+                ? "сейчас пусто, в уроке поле должно быть заполнено"
+                : $"сейчас {shown}, в уроке {ShownExpected(rule.expected)}";
         }
 
         private static void CompareCount(CheckRule rule, object actual, CheckRuleResult result)
@@ -123,21 +140,27 @@ namespace NeoCource.Editor
         // [SerializeField] тоже подходит — его видно в инспекторе.
         internal static bool TryReadMember(object owner, string path, out object value, out string problem)
         {
+            return TryReadMember(owner, null, path, out value, out problem);
+        }
+
+        private static bool TryReadMember(object owner, Type staticOwner, string path, out object value,
+            out string problem)
+        {
             value = owner;
             problem = null;
             foreach (string rawPart in (path ?? string.Empty).Split('.'))
             {
                 string part = rawPart.Trim();
-                if (part.Length == 0 || value == null)
+                if (part.Length == 0 || (value == null && staticOwner == null))
                 {
                     problem = $"не удалось прочитать «{path}»";
                     return false;
                 }
 
-                Type type = value.GetType();
+                Type type = staticOwner ?? value.GetType();
                 try
                 {
-                    MemberInfo member = FindMember(type, part);
+                    MemberInfo member = FindMember(type, part, staticOwner != null);
                     if (member == null)
                     {
                         problem = $"у {type.Name} нет поля или свойства «{part}»";
@@ -147,6 +170,7 @@ namespace NeoCource.Editor
                     value = member is FieldInfo fieldInfo
                         ? fieldInfo.GetValue(value)
                         : ((PropertyInfo)member).GetValue(value);
+                    staticOwner = null; // У Player Settings только первый член статический.
                 }
                 catch (Exception ex)
                 {
@@ -158,14 +182,15 @@ namespace NeoCource.Editor
             return true;
         }
 
-        private static MemberInfo FindMember(Type type, string name)
+        private static MemberInfo FindMember(Type type, string name, bool isStatic)
         {
-            const BindingFlags publicFlags = BindingFlags.Instance | BindingFlags.Public;
+            BindingFlags publicFlags = BindingFlags.Public | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
             foreach (bool ignoreCase in new[] { false, true })
             {
                 BindingFlags flags = ignoreCase ? publicFlags | BindingFlags.IgnoreCase : publicFlags;
                 PropertyInfo property = type.GetProperty(name, flags);
-                if (property != null && property.CanRead && property.GetIndexParameters().Length == 0)
+                if (property != null && property.CanRead && property.GetIndexParameters().Length == 0 &&
+                    (!isStatic || property.GetGetMethod() != null))
                 {
                     return property;
                 }
@@ -175,6 +200,11 @@ namespace NeoCource.Editor
                 {
                     return field;
                 }
+            }
+
+            if (isStatic)
+            {
+                return null;
             }
 
             // [SerializeField] private — тоже то, что видно в инспекторе.
@@ -199,6 +229,13 @@ namespace NeoCource.Editor
             equal = false;
             problem = null;
             expected ??= string.Empty;
+            if (IsAnyWord(expected))
+            {
+                equal = IsFilled(actual);
+                shown = equal ? "задано" : "пусто";
+                return true;
+            }
+
             string wanted = expected.Trim();
             bool wantsEmpty = wanted.Length == 0 || IsNoneWord(wanted);
 
@@ -389,6 +426,36 @@ namespace NeoCource.Editor
         private static string FormatNumber(double value)
         {
             return Math.Round(value, 3).ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        internal static bool IsAnyWord(string text)
+        {
+            string lower = (text ?? string.Empty).Trim().ToLowerInvariant();
+            return lower == "any" || lower == "задано" || lower == "заполнено";
+        }
+
+        private static bool IsFilled(object actual)
+        {
+            switch (actual)
+            {
+                case null:
+                    return false;
+                case Object reference:
+                    return reference != null;
+                case string str:
+                    return str.Length != 0;
+                case ICollection collection:
+                    return collection.Count > 0;
+                case IEnumerable items:
+                    foreach (object _ in items)
+                    {
+                        return true;
+                    }
+
+                    return false;
+                default:
+                    return true;
+            }
         }
 
         private static bool IsNoneWord(string text)

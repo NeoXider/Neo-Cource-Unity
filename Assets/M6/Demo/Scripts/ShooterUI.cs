@@ -5,10 +5,18 @@ namespace Lessons.M6.Y4
 {
     public class ShooterUI : MonoBehaviour
     {
+        public static ShooterUI instance;
+
         public TMP_Text scoreText;
         public TMP_Text livesText;
         public GameObject gameOverPanel;
         public TMP_Text resultText;
+
+        // Запоминаем себя, как только объект появился
+        void Awake()
+        {
+            instance = this;
+        }
 
         // Вызывается один раз при старте сцены
         void Start()
