@@ -113,8 +113,19 @@ namespace UIMarkdownRenderer.ObjectRenderers
                 }
             }
 
-            VisualElement block = renderer.StartBlock(classes);
+            var foldoutLabels = renderer.CodeExampleFoldoutLabels;
+            bool fold = foldoutLabels.HasValue &&
+                        !string.Equals(firstLanguageToken, "check", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(firstLanguageToken, "quiz", StringComparison.OrdinalIgnoreCase);
+            // Lists write into a shared Label. Split that Label around a foldout
+            // so the code still appears in order, independently of the list text.
+            Label precedingListText = fold && renderer.LockTextCreation ? renderer.CurrentBlockTextLabel : null;
+            if (precedingListText != null)
+            {
+                renderer.LockTextCreation = false;
+            }
 
+            VisualElement block = renderer.StartBlock(classes);
             string rawCode = GetRawCode(obj);
             string[] lines = rawCode.Replace("\r\n", "\n").Split('\n');
 
@@ -131,6 +142,25 @@ namespace UIMarkdownRenderer.ObjectRenderers
             RenderCodeLines(block, lines, highlighter);
 
             renderer.FinishBlock();
+
+            if (foldoutLabels.HasValue && fold)
+            {
+                var (show, hide) = foldoutLabels.Value;
+                VisualElement parent = block.parent;
+                int index = parent.IndexOf(block);
+                Foldout foldout = new() { text = show, value = false };
+                foldout.AddToClassList("code-example-foldout");
+                foldout.RegisterValueChangedCallback(evt => foldout.text = evt.newValue ? hide : show);
+                block.RemoveFromHierarchy();
+                parent.Insert(index, foldout);
+                foldout.Add(block);
+            }
+
+            if (precedingListText != null)
+            {
+                renderer.StartNewText(new List<string>(precedingListText.GetClasses()));
+                renderer.LockTextCreation = true;
+            }
         }
 
         private static void WriteCodeLinesAsText(UIMarkdownRenderer renderer, string[] lines,

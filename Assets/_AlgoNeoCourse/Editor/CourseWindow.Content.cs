@@ -150,7 +150,10 @@ namespace NeoCource.Editor
                 videoPlayerStyleSheet: LoadPluginAsset<StyleSheet>(
                     AlgoNeoPackageAssetLocator.VideoPlayerStylesheetAssetPath),
                 videoPlayerElementPrefab: LoadPluginAsset<VisualTreeAsset>(
-                    AlgoNeoPackageAssetLocator.VideoPlayerUxmlAssetPath));
+                    AlgoNeoPackageAssetLocator.VideoPlayerUxmlAssetPath))
+            {
+                CodeExampleFoldoutLabels = ("Показать пример кода", "Скрыть пример кода")
+            };
 
             if (ColorUtility.TryParseHtmlString(InlineCodeColorHex, out Color inlineCodeColor))
             {

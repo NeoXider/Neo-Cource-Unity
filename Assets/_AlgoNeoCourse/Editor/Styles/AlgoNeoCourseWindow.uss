@@ -326,6 +326,28 @@
     background-color: rgba(84, 196, 255, 0.09);
 }
 
+.algo-course-content .code-example-foldout {
+    margin: 5px 0;
+    padding: 4px 8px;
+    border-width: 1px;
+    border-radius: 8px;
+    border-color: rgba(120, 140, 170, 0.32);
+    background-color: rgba(120, 140, 170, 0.08);
+}
+
+.algo-course-content .code-example-foldout > .unity-foldout__toggle {
+    min-height: 24px;
+    margin: 0;
+}
+
+.algo-course-content .code-example-foldout > .unity-foldout__toggle:hover {
+    background-color: rgba(120, 140, 170, 0.16);
+}
+
+.algo-course-content .code-example-foldout > .unity-foldout__content {
+    margin-left: 0;
+}
+
 .algo-course-content .codeblock {
     margin: 6px 0;
     padding: 9px 12px;

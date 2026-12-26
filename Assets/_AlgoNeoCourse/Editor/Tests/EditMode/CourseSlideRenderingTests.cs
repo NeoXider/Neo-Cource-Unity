@@ -190,6 +190,31 @@ namespace NeoCource.Editor.Tests
         }
 
         [Test]
+        public void Code_Examples_Open_Independently_And_Reset_On_Any_Slide()
+        {
+            const string slide = "Попробуйте сами.\n\n```cs\nint first = 1;\n```\n\n" +
+                                 "- Пункт с примером\n\n  ```cs\n  int second = 2;\n  ```\n\n- Следующий пункт\n";
+            window.RenderSlideContent(slide);
+            var examples = RendererRoot.Query<Foldout>(className: "code-example-foldout").ToList();
+            Assert.AreEqual(2, examples.Count);
+            Assert.IsTrue(examples.All(example => !example.value));
+            Assert.IsTrue(examples.All(example => example.contentContainer.style.display.value == DisplayStyle.None));
+            StringAssert.Contains("int second = 2;", Plain(examples[1].contentContainer));
+
+            examples[0].value = true;
+            Assert.AreEqual(DisplayStyle.Flex, examples[0].contentContainer.style.display.value);
+            Assert.IsFalse(examples[1].value);
+            examples[0].value = false;
+            Assert.AreEqual(DisplayStyle.None, examples[0].contentContainer.style.display.value);
+            examples[0].value = true;
+
+            window.RenderSlideContent("```cs\nint next = 3;\n```\n");
+            Assert.IsFalse(RendererRoot.Q<Foldout>().value);
+            window.RenderSlideContent(slide);
+            Assert.IsTrue(RendererRoot.Query<Foldout>().ToList().All(example => !example.value));
+        }
+
+        [Test]
         public void Check_Block_Becomes_Card_With_Check_Button()
         {
             const string raw = "rules:\n  - object_exists: \"Player\"\n  - filename: \"Player.cs\"";

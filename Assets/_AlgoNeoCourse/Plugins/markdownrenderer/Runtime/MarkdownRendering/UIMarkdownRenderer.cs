@@ -116,6 +116,9 @@ namespace UIMarkdownRenderer
         public VisualElement ContentRoot { get; protected set; }
 
         public bool LockTextCreation { get; set; } = false;
+
+        /// <summary>When set, render code examples in closed foldouts with these labels.</summary>
+        public (string Show, string Hide)? CodeExampleFoldoutLabels { get; set; }
         public int IndentLevel { get; set; } = 0;
 
         /// <summary>
